@@ -24,6 +24,14 @@ Design choices:
 - **Bounded output.** File lists, search results and reads are capped so large repos don't blow up the context window, and the loop stops after a maximum number of steps.
 - **Testable agent.** The model client is an interface, so the agent loop is tested with a scripted fake model and no API calls.
 
+## The interface
+
+- **Three-panel workspace.** A sidebar holds the repo loader, live stats (questions, tool calls, files cited) and question history. The chat sits in the middle, and an inspector panel opens on the right.
+- **Linked citations.** Answers render as formatted Markdown, and every `path:line` reference links to those exact lines on GitHub.
+- **Sources and Trace inspector.** For any answer, see every cited file, or step through each tool call the agent made with its input and output.
+- **Built for real use.** Suggested questions, one-click example repos, a live timer while the agent explores, copy-to-clipboard, retry on errors, and Enter to send.
+- **Light and dark themes**, saved per browser and defaulting to the system setting, plus a responsive layout where the panels become slide-over drawers on tablets and phones.
+
 ## Tech stack
 
 TypeScript · Node.js 22 · Hono · Zod · Anthropic SDK (tool use) · React · Vite · Vitest · GitHub Actions
@@ -50,7 +58,9 @@ server/src/tools.ts    sandboxed list/search/read tools + tool schemas
 server/src/agent.ts    agent loop, system prompt, citation parsing
 server/src/repos.ts    GitHub URL validation + shallow clones
 server/src/app.ts      HTTP API (Hono + Zod validation)
-web/src/App.tsx        chat UI with sources and tool-call trace
+web/src/App.tsx        app shell: sidebar, chat thread, sources/trace inspector
+web/src/render.tsx     safe Markdown rendering + GitHub citation links
+web/src/styles.css     design tokens, light/dark themes, responsive layout
 ```
 
 ## Roadmap
