@@ -1,0 +1,60 @@
+# RepoPilot
+
+An AI agent that answers questions about any public GitHub repository and cites the exact files and lines it used.
+
+Ask "How does authentication work?" and RepoPilot explores the code itself. It lists files, searches for symbols, and reads only the ranges it needs before answering, the way an engineer new to a codebase would.
+
+## How it works
+
+```
+React UI ──► Hono API ──► Agent loop ──► Claude (tool use)
+                │              │
+                │              └──► Tools: list_files · search_code · read_file
+                └──► RepoStore: shallow git clones in a temp dir
+```
+
+1. `POST /api/repos` validates the GitHub URL and shallow-clones it.
+2. `POST /api/ask` starts the agent loop. Claude decides which tool to call. The server runs it against the clone and returns the result, until Claude produces a final answer.
+3. The answer comes back with parsed `path:line` citations and a trace of every tool call.
+
+Design choices:
+
+- **Agentic search instead of embeddings.** No vector database or indexing step. The model searches and reads code like a developer, so a repo can be queried as soon as it's cloned.
+- **Sandboxed tools.** Every path is resolved and checked against the repo root, so the model can't read outside the clone (path traversal is covered by tests).
+- **Bounded output.** File lists, search results and reads are capped so large repos don't blow up the context window, and the loop stops after a maximum number of steps.
+- **Testable agent.** The model client is an interface, so the agent loop is tested with a scripted fake model and no API calls.
+
+## Tech stack
+
+TypeScript · Node.js 22 · Hono · Zod · Anthropic SDK (tool use) · React · Vite · Vitest · GitHub Actions
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env   # add your ANTHROPIC_API_KEY
+npm run dev            # API on :8787, UI on http://localhost:5173
+```
+
+Tests and checks:
+
+```bash
+npm test
+npm run typecheck
+```
+
+## Project layout
+
+```
+server/src/tools.ts    sandboxed list/search/read tools + tool schemas
+server/src/agent.ts    agent loop, system prompt, citation parsing
+server/src/repos.ts    GitHub URL validation + shallow clones
+server/src/app.ts      HTTP API (Hono + Zod validation)
+web/src/App.tsx        chat UI with sources and tool-call trace
+```
+
+## Roadmap
+
+- Stream answers and tool calls to the UI
+- Cache clones and answers per commit
+- Deploy the API to AWS Lambda
