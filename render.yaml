@@ -8,6 +8,8 @@ services:
     envVars:
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: REPOPILOT_MODEL
+        value: claude-haiku-5-5
       - key: REPOPILOT_PUBLIC
         value: "true"
       - key: REPOPILOT_ASKS_PER_HOUR
