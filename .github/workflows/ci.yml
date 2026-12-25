@@ -16,3 +16,16 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t repopilot .
+      - name: Start the container and check it responds
+        run: |
+          docker run -d --name app -p 8787:8787 -e ANTHROPIC_API_KEY=not-a-real-key -e REPOPILOT_PUBLIC=true repopilot
+          curl --retry 10 --retry-delay 1 --retry-all-errors -fsS http://localhost:8787/api/health
+          curl -fsS http://localhost:8787/ | grep -q '<div id="root">'
+          curl -fsS -X POST -H 'content-type: application/json' -d '{"url":"https://github.com/octocat/Hello-World"}' http://localhost:8787/api/repos
+      - if: failure()
+        run: docker logs app

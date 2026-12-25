@@ -64,7 +64,7 @@ export async function askRepo(
       system: SYSTEM_PROMPT,
       messages,
       tools: toolDefinitions,
-      max_tokens: 2048,
+      max_tokens: 8000,
     });
     messages.push({ role: 'assistant', content: response.content });
 
@@ -78,6 +78,7 @@ export async function askRepo(
         .map((b) => b.text)
         .join('\n')
         .trim();
+      if (!answer) return { answer: 'No answer came back for that one. Try rephrasing it.', citations: [], steps };
       return { answer, citations: extractCitations(answer), steps };
     }
 

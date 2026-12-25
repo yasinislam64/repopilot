@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const IGNORED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', 'coverage', 'vendor', '__pycache__', '.venv']);
@@ -6,12 +6,24 @@ const MAX_FILE_BYTES = 200_000;
 const MAX_LIST = 500;
 const MAX_MATCHES = 60;
 const MAX_READ_LINES = 250;
+const MAX_READ_BYTES = 2_000_000;
+const MAX_LINE_CHARS = 500;
 
 /** Resolve a repo-relative path and refuse anything that escapes the repo root. */
 export function safeResolve(root: string, relPath: string): string {
   const absRoot = path.resolve(root);
   const target = path.resolve(absRoot, relPath || '.');
   if (target !== absRoot && !target.startsWith(absRoot + path.sep)) {
+    throw new Error(`Path "${relPath}" is outside the repository`);
+  }
+  return target;
+}
+
+/** Like safeResolve, but also follows symlinks so a link inside the repo can't point outside it. */
+async function safeRealPath(root: string, relPath: string): Promise<string> {
+  const target = safeResolve(root, relPath);
+  const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(target)]);
+  if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
     throw new Error(`Path "${relPath}" is outside the repository`);
   }
   return target;
@@ -42,7 +54,7 @@ async function* walk(root: string, dir: string): AsyncGenerator<string> {
 
 /** List files under a directory of the repo (recursive, capped). */
 export async function listFiles(root: string, dir = '.'): Promise<string> {
-  const start = safeResolve(root, dir);
+  const start = await safeRealPath(root, dir);
   const files: string[] = [];
   for await (const file of walk(root, start)) {
     files.push(file);
@@ -58,7 +70,7 @@ export async function listFiles(root: string, dir = '.'): Promise<string> {
 export async function searchCode(root: string, query: string, dir = '.'): Promise<string> {
   if (!query.trim()) throw new Error('query must not be empty');
   const needle = query.toLowerCase();
-  const start = safeResolve(root, dir);
+  const start = await safeRealPath(root, dir);
   const matches: string[] = [];
   for await (const file of walk(root, start)) {
     const abs = path.join(root, file);
@@ -82,7 +94,9 @@ export async function searchCode(root: string, query: string, dir = '.'): Promis
 
 /** Read a file (or a line range) with line numbers so the model can cite them. */
 export async function readFileLines(root: string, file: string, startLine = 1, endLine?: number): Promise<string> {
-  const abs = safeResolve(root, file);
+  const abs = await safeRealPath(root, file);
+  const { size } = await stat(abs);
+  if (size > MAX_READ_BYTES) return `${file} is too large to read (${size} bytes)`;
   const buf = await readFile(abs);
   if (looksBinary(buf)) return `${file} is a binary file`;
   const lines = buf.toString('utf8').split('\n');
@@ -91,7 +105,10 @@ export async function readFileLines(root: string, file: string, startLine = 1, e
   if (from > lines.length) return `${file} has only ${lines.length} lines`;
   const body = lines
     .slice(from - 1, to)
-    .map((line, i) => `${String(from + i).padStart(5)} | ${line}`)
+    .map((line, i) => {
+      const text = line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}... (line cut)` : line;
+      return `${String(from + i).padStart(5)} | ${text}`;
+    })
     .join('\n');
   const more = to < lines.length ? `\n... (${lines.length - to} more lines; call again with start_line=${to + 1})` : '';
   return `${file} (lines ${from}-${to} of ${lines.length})\n${body}${more}`;

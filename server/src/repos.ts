@@ -24,6 +24,23 @@ export function parseGithubUrl(url: string): { owner: string; repo: string; clon
   return { owner, repo, cloneUrl: `https://github.com/${owner}/${repo}.git` };
 }
 
+const MAX_REPO_KB = 200_000;
+
+/** Turn away very large repos before downloading them. If GitHub can't say, the clone timeout still applies. */
+async function assertReasonableSize(owner: string, repo: string): Promise<void> {
+  let sizeKb: unknown;
+  try {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { signal: AbortSignal.timeout(5_000) });
+    if (!res.ok) return;
+    sizeKb = ((await res.json()) as { size?: unknown }).size;
+  } catch {
+    return;
+  }
+  if (typeof sizeKb === 'number' && sizeKb > MAX_REPO_KB) {
+    throw new Error(`That repo is too large for RepoPilot (over ${MAX_REPO_KB / 1000} MB). Try a smaller one.`);
+  }
+}
+
 /** In-memory registry of shallow-cloned repos. */
 export class RepoStore {
   private repos = new Map<string, RepoInfo>();
@@ -38,11 +55,23 @@ export class RepoStore {
     const parsed = parseGithubUrl(url);
     if (!parsed) throw new Error('Only public https://github.com/<owner>/<repo> URLs are supported');
 
+    await assertReasonableSize(parsed.owner, parsed.repo);
+
     const dir = await mkdtemp(path.join(tmpdir(), 'repopilot-'));
-    await exec('git', ['clone', '--depth', '1', '--single-branch', parsed.cloneUrl, dir], {
-      timeout: 60_000,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    });
+    // git has no use for the API key, so keep it out of the child process.
+    const { ANTHROPIC_API_KEY: _key, ...env } = process.env;
+    try {
+      // core.symlinks=false: a repo must not be able to plant links to files on the server.
+      await exec(
+        'git',
+        ['clone', '-c', 'core.symlinks=false', '--depth', '1', '--single-branch', parsed.cloneUrl, dir],
+        { timeout: 60_000, env: { ...env, GIT_TERMINAL_PROMPT: '0' } },
+      );
+    } catch (err) {
+      console.error(err);
+      await rm(dir, { recursive: true, force: true });
+      throw new Error(`Couldn't load ${parsed.owner}/${parsed.repo}. Check that it exists, is public and isn't huge.`);
+    }
 
     if (this.repos.size >= this.maxRepos) {
       const oldest = this.repos.values().next().value as RepoInfo;

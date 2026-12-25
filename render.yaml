@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: repopilot
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: REPOPILOT_PUBLIC
+        value: "true"
+      - key: REPOPILOT_ASKS_PER_HOUR
+        value: "5"
+      - key: REPOPILOT_ASKS_PER_DAY
+        value: "30"

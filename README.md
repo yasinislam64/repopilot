@@ -20,7 +20,7 @@ React UI ──► Hono API ──► Agent loop ──► Claude (tool use)
 Design choices:
 
 - **Agentic search instead of embeddings.** No vector database or indexing step. The model searches and reads code like a developer, so a repo can be queried as soon as it's cloned.
-- **Sandboxed tools.** Every path is resolved and checked against the repo root, so the model can't read outside the clone (path traversal is covered by tests).
+- **Sandboxed tools.** Every path is resolved and checked against the repo root, so the model can't read outside the clone (path traversal and symlinks are covered by tests).
 - **Bounded output.** File lists, search results and reads are capped so large repos don't blow up the context window, and the loop stops after a maximum number of steps.
 - **Testable agent.** The model client is an interface, so the agent loop is tested with a scripted fake model and no API calls.
 
@@ -51,6 +51,19 @@ npm test
 npm run typecheck
 ```
 
+## Deploy
+
+`render.yaml` and the `Dockerfile` run the API and the web UI as one service on [Render](https://render.com). Create a Blueprint from this repo and enter your `ANTHROPIC_API_KEY` when asked.
+
+Setting `REPOPILOT_PUBLIC=true` turns on request limits, which you want on any public URL because every question spends API credits:
+
+| Variable | Default | Limits |
+|---|---|---|
+| `REPOPILOT_ASKS_PER_HOUR` | 5 | questions per visitor per hour |
+| `REPOPILOT_ASKS_PER_DAY` | 30 | questions from everyone per day |
+
+The counters live in memory and reset when the server restarts, so also set a spend limit on the API key's workspace.
+
 ## Project layout
 
 ```
@@ -58,6 +71,7 @@ server/src/tools.ts    sandboxed list/search/read tools + tool schemas
 server/src/agent.ts    agent loop, system prompt, citation parsing
 server/src/repos.ts    GitHub URL validation + shallow clones
 server/src/app.ts      HTTP API (Hono + Zod validation)
+server/src/limits.ts   per-visitor and daily request limits
 web/src/App.tsx        app shell: sidebar, chat thread, sources/trace inspector
 web/src/render.tsx     safe Markdown rendering + GitHub citation links
 web/src/styles.css     design tokens, light/dark themes, responsive layout
